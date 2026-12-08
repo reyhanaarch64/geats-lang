@@ -11,12 +11,13 @@ import (
 	"geats/engine"
 )
 
-var version = "0.5.0"
+var version = "0.6.0"
 
 type serveOptions struct {
 	directory string
 	bind      string
 	port      int
+	debug     bool
 }
 
 func main() {
@@ -95,7 +96,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		printTextError(stderr, fmt.Sprintf("error E0001: path %q is not a directory", options.directory))
 		return 2
 	}
-	if err := engine.ServeStaticHTTP(options.directory, options.bind, options.port, stdout); err != nil {
+	if err := engine.ServeStaticHTTP(options.directory, options.bind, options.port, options.debug, stdout, stderr); err != nil {
 		printError(stderr, err)
 		return 1
 	}
@@ -116,6 +117,12 @@ func parseServeArgs(args []string) (serveOptions, bool, error) {
 		name, value, hasValue := strings.Cut(arg, "=")
 		switch name {
 		case "--directory", "-d", "--bind", "-b", "--port", "-p":
+		case "--debug-mode":
+			if hasValue {
+				return options, false, fmt.Errorf("--debug-mode does not accept a value")
+			}
+			options.debug = true
+			continue
 		default:
 			return options, false, fmt.Errorf("unknown serve option %q", arg)
 		}
@@ -149,9 +156,10 @@ func parseServeArgs(args []string) (serveOptions, bool, error) {
 }
 
 func printServeUsage(w io.Writer) {
-	fmt.Fprintln(w, "Usage: geats serve [-d|--directory DIR] [-b|--bind ADDRESS] [-p|--port PORT]")
+	fmt.Fprintln(w, "Usage: geats serve [-d|--directory DIR] [-b|--bind ADDRESS] [-p|--port PORT] [--debug-mode]")
 	fmt.Fprintln(w, "Defaults: directory ., bind 127.0.0.1, port 8080.")
 	fmt.Fprintln(w, "Directory listings are enabled when no index.html is present.")
+	fmt.Fprintln(w, "--debug-mode injects browser error, console, fetch, and XHR reporting into HTML files.")
 }
 
 func runEval(args []string, stderr io.Writer) int {
@@ -220,7 +228,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  geats lint [file-or-directory]...")
 	fmt.Fprintln(w, "  geats test [file-or-directory]...")
 	fmt.Fprintln(w, "  geats trace <file.gts> [args...]")
-	fmt.Fprintln(w, "  geats serve [-d|--directory DIR] [-b|--bind ADDRESS] [-p|--port PORT]")
+	fmt.Fprintln(w, "  geats serve [-d|--directory DIR] [-b|--bind ADDRESS] [-p|--port PORT] [--debug-mode]")
 	fmt.Fprintln(w, "  geats --help")
 	fmt.Fprintln(w, "  geats --version")
 	fmt.Fprintln(w)

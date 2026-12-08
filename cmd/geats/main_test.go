@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -218,7 +219,7 @@ func TestHelpIsInEnglish(t *testing.T) {
 	if code := run([]string{"--help"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("got exit code %d, want 0; stderr: %s", code, stderr.String())
 	}
-	for _, expected := range []string{"Usage:", "geats <file.gts>", "-e <code>", "--check|-c", "geats serve", "--help", "--version"} {
+	for _, expected := range []string{"Usage:", "geats <file.gts>", "-e <code>", "--check|-c", "geats serve", "--debug-mode", "--help", "--version"} {
 		if !strings.Contains(stdout.String(), expected) {
 			t.Errorf("help output does not contain %q:\n%s", expected, stdout.String())
 		}
@@ -248,6 +249,11 @@ func TestServeOptionParsing(t *testing.T) {
 			args: []string{"--directory=site", "--port=0", "--bind=::1"},
 			want: serveOptions{directory: "site", bind: "::1", port: 0},
 		},
+		{
+			name: "debug mode",
+			args: []string{"--debug-mode"},
+			want: serveOptions{directory: ".", bind: "127.0.0.1", port: 8080, debug: true},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -263,6 +269,7 @@ func TestServeOptionParsing(t *testing.T) {
 		{"--port", "nope"},
 		{"--port", "65536"},
 		{"--directory", ""},
+		{"--debug-mode=true"},
 		{"public"},
 	} {
 		if _, _, err := parseServeArgs(args); err == nil {
@@ -295,12 +302,12 @@ func TestServeCommandServesFilesAndDirectoryListings(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, binary, "serve", "--directory", root, "--bind", "127.0.0.1", "--port", "0")
+	command := exec.CommandContext(ctx, binary, "serve", "--directory", root, "--bind", "127.0.0.1", "--port", "0", "--debug-mode")
 	stdout, err := command.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	stderr, err := command.StderrPipe()
+	stderrPipe, err := command.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,17 +318,35 @@ func TestServeCommandServesFilesAndDirectoryListings(t *testing.T) {
 		cancel()
 		_ = command.Wait()
 	}()
-	startup, err := bufio.NewReader(stdout).ReadString('\n')
+	outputReader := bufio.NewReader(stdout)
+	startup, err := outputReader.ReadString('\n')
 	if err != nil {
-		errorOutput, _ := io.ReadAll(stderr)
+		errorOutput, _ := io.ReadAll(stderrPipe)
 		t.Fatalf("server did not start: %v; stderr=%q", err, errorOutput)
 	}
-	fields := strings.Fields(startup)
-	if len(fields) < 3 || fields[len(fields)-2] != "at" {
+	if !strings.HasPrefix(startup, "Serving HTTP on 127.0.0.1 port ") || !strings.Contains(startup, " (http://127.0.0.1:") || !strings.HasSuffix(strings.TrimSpace(startup), "...") {
 		t.Fatalf("unexpected startup message: %q", startup)
 	}
-	baseURL := fields[len(fields)-1]
+	urlStart := strings.Index(startup, "(http://")
+	urlEnd := strings.Index(startup[urlStart:], ")")
+	baseURL := strings.TrimSuffix(startup[urlStart+1:urlStart+urlEnd], "/")
 	client := &http.Client{Timeout: 3 * time.Second}
+	logLines := make(chan string, 32)
+	errorLines := make(chan string, 32)
+	go func() {
+		scanner := bufio.NewScanner(outputReader)
+		for scanner.Scan() {
+			logLines <- scanner.Text()
+		}
+		close(logLines)
+	}()
+	go func() {
+		scanner := bufio.NewScanner(stderrPipe)
+		for scanner.Scan() {
+			errorLines <- scanner.Text()
+		}
+		close(errorLines)
+	}()
 
 	get := func(path string) (*http.Response, string) {
 		t.Helper()
@@ -339,6 +364,35 @@ func TestServeCommandServesFilesAndDirectoryListings(t *testing.T) {
 	response, body := get("/")
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>geats</h1>") {
 		t.Fatalf("GET / = (%d, %q), want index file", response.StatusCode, body)
+	}
+	for _, expected := range []string{"__geats_debug", "XMLHttpRequest", "window.fetch"} {
+		if !strings.Contains(body, expected) {
+			t.Errorf("debug-mode HTML does not include %q", expected)
+		}
+	}
+	awaitLog := func(want string) string {
+		t.Helper()
+		timer := time.NewTimer(3 * time.Second)
+		defer timer.Stop()
+		var seen []string
+		for {
+			select {
+			case line, ok := <-logLines:
+				if !ok {
+					t.Fatalf("server exited before logging %q; logs=%q", want, seen)
+				}
+				seen = append(seen, line)
+				if strings.Contains(line, want) {
+					return line
+				}
+			case <-timer.C:
+				t.Fatalf("timed out waiting for server log %q; logs=%q", want, seen)
+			}
+		}
+	}
+	requestLog := awaitLog(`"GET / HTTP/1.1" 200 -`)
+	if !strings.Contains(requestLog, " - - [") {
+		t.Errorf("request log does not match Python-style format: %q", requestLog)
 	}
 	response, body = get("/assets/")
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, "sample.txt") {
@@ -376,6 +430,58 @@ func TestServeCommandServesFilesAndDirectoryListings(t *testing.T) {
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusMethodNotAllowed {
 		t.Fatalf("POST /index.html status = %d, want 405", response.StatusCode)
+	}
+	_ = awaitLog(`"POST /index.html HTTP/1.1" 405 -`)
+
+	report := func(kind, message string) {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{"type": kind, "message": message})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, err := http.NewRequest(http.MethodPost, baseURL+"/__geats_debug", bytes.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatalf("POST debug report: %v", err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusNoContent {
+			t.Fatalf("debug report status = %d, want 204", response.StatusCode)
+		}
+	}
+	report("console.log", "browser log")
+	if line := awaitLog("[browser console.log] browser log"); !strings.Contains(line, "[browser console.log]") {
+		t.Fatalf("console.log should be written to stdout, got %q", line)
+	}
+	report("network.error", "failed request")
+	report("error", "script failed")
+	awaitError := func(want string) string {
+		t.Helper()
+		timer := time.NewTimer(3 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case line, ok := <-errorLines:
+				if !ok {
+					t.Fatalf("server exited before writing stderr log %q", want)
+				}
+				if strings.Contains(line, want) {
+					return line
+				}
+			case <-timer.C:
+				t.Fatalf("timed out waiting for stderr log %q", want)
+			}
+		}
+	}
+	if line := awaitError("[browser network.error]"); !strings.Contains(line, "failed request") {
+		t.Fatalf("network error was not routed to stderr: %q", line)
+	}
+	if line := awaitError("[browser error]"); !strings.Contains(line, "script failed") {
+		t.Fatalf("JavaScript error was not routed to stderr: %q", line)
 	}
 }
 

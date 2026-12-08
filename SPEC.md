@@ -1,6 +1,6 @@
 # spesifikasi geats
 
-dokumen ini menjelaskan perilaku yang saat ini diimplementasikan di geats 0.5.0. ini adalah spesifikasi kondisi sekarang, bukan daftar janji fitur masa depan. rencana fitur ada di `ROADMAP.md`.
+dokumen ini menjelaskan perilaku yang saat ini diimplementasikan di geats 0.6.0. ini adalah spesifikasi kondisi sekarang, bukan daftar janji fitur masa depan. rencana fitur ada di `ROADMAP.md`.
 
 ## 1. program dan CLI
 
@@ -12,8 +12,9 @@ dokumen ini menjelaskan perilaku yang saat ini diimplementasikan di geats 0.5.0.
 - runtime menyediakan variable `__file` berisi filename source yang sedang dieksekusi.
 - `geats --help` dan `geats -h` menampilkan panduan CLI dalam bahasa inggris.
 - `geats --version` menampilkan versi CLI.
-- `geats serve` meng-host file statis dari directory saat ini. `--directory`/`-d`, `--bind`/`-b`, dan `--port`/`-p` memilih folder, alamat bind, dan port; default-nya `.`, `127.0.0.1`, dan `8080`. port `0` memilih port ephemeral.
+- `geats serve` meng-host file statis dari directory saat ini. `--directory`/`-d`, `--bind`/`-b`, dan `--port`/`-p` memilih folder, alamat bind, dan port; `--debug-mode` mengaktifkan instrumentasi browser tanpa alias pendek. default-nya `.`, `127.0.0.1`, dan `8080`. port `0` memilih port ephemeral.
 - server mengutamakan `index.html` untuk directory dan menampilkan directory listing jika tidak ada; file yang tidak ditemukan mengembalikan 404. server menerima GET dan HEAD sesuai perilaku `net/http.FileServer`.
+- `geats serve` mencetak alamat startup dan setiap request ke stdout. dalam debug mode, HTML mendapat instrumentasi error JavaScript, `console.log`/`warn`/`error`, dan fetch/XHR; log console sukses masuk stdout, sedangkan error JavaScript dan jaringan masuk stderr. instrumentasi menghilangkan query string dan tidak membaca body/header request; mode ini opt-in.
 - error lexer, parser, runtime, module, dan pemanggilan standard library menampilkan pesan bahasa inggris dengan kode dan lokasi filename/baris/kolom jika tersedia. error runtime juga menampilkan stack trace function dalam baris teks biasa. output berwarna merah pada terminal interaktif; warna nonaktif untuk output non-terminal atau jika `NO_COLOR` diatur. error yang tidak ditangani menghentikan program.
 
 kode error yang digunakan CLI:

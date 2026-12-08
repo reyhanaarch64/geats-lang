@@ -1,5 +1,10 @@
 # changelog
 
+## 0.6.0
+
+- menambahkan log request bergaya Python ke `geats serve`
+- menambahkan `--debug-mode` untuk melaporkan error JavaScript, console, dan request fetch/XHR ke terminal
+
 ## 0.5.0
 
 - menambahkan command `geats serve` untuk meng-host file statis dengan directory listing
