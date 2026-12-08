@@ -1,5 +1,10 @@
 # changelog
 
+## 0.7.0
+
+- menambahkan komentar blok `/* ... */` dan mempertahankannya saat formatting
+- menambahkan module `std:mcp` untuk parse/encode JSON-RPC 2.0, membangun pesan dan input schema MCP, serta I/O stdio
+
 ## 0.6.0
 
 - menambahkan log request bergaya Python ke `geats serve`

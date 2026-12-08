@@ -54,6 +54,20 @@ func (l *Lexer) next() (Token, error) {
 			}
 			continue
 		}
+		if r == '/' && l.peek(1) == '*' {
+			startLine, startCol := l.line, l.col
+			l.advance()
+			l.advance()
+			for l.pos < len(l.source) && !(l.source[l.pos] == '*' && l.peek(1) == '/') {
+				l.advance()
+			}
+			if l.pos >= len(l.source) {
+				return Token{}, diagnosticAt(l.position(startLine, startCol), "lexical error", "unterminated block comment")
+			}
+			l.advance()
+			l.advance()
+			continue
+		}
 		break
 	}
 
@@ -211,9 +225,16 @@ func templateLiteralEnd(source []rune, opening int) (int, bool) {
 
 func templateInterpolationEnd(source []rune, start int) (int, bool) {
 	depth := 0
-	inString, escaped, inComment := false, false, false
+	inString, escaped, inComment, inBlockComment := false, false, false, false
 	for index := start; index < len(source); index++ {
 		current := source[index]
+		if inBlockComment {
+			if current == '*' && index+1 < len(source) && source[index+1] == '/' {
+				inBlockComment = false
+				index++
+			}
+			continue
+		}
 		if inComment {
 			if current == '\n' {
 				inComment = false
@@ -233,6 +254,9 @@ func templateInterpolationEnd(source []rune, start int) (int, bool) {
 		switch {
 		case current == '/' && index+1 < len(source) && source[index+1] == '/':
 			inComment = true
+			index++
+		case current == '/' && index+1 < len(source) && source[index+1] == '*':
+			inBlockComment = true
 			index++
 		case current == '"':
 			inString = true

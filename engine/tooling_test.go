@@ -30,6 +30,21 @@ if value>2{print("ok");}else{print("no");}
 	}
 }
 
+func TestFormatPreservesMultilineBlockComments(t *testing.T) {
+	source := "/* module note\n * spans multiple lines\n */\nlet value=1;\n"
+	formatted, err := Format(source, "block-comment.gts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(formatted, "/* module note\n * spans multiple lines\n */\nlet value = 1\n") {
+		t.Fatalf("formatter lost or changed the block comment:\n%s", formatted)
+	}
+	again, err := Format(formatted, "block-comment.gts")
+	if err != nil || formatted != again {
+		t.Fatalf("block-comment format is not idempotent: err=%v\nfirst:\n%s\nsecond:\n%s", err, formatted, again)
+	}
+}
+
 func TestFormatPreservesExpressionPrecedence(t *testing.T) {
 	formatted, err := Format(`let value=1-(2-3);let nested=function(x){return x*2;};`, "precedence.gts")
 	if err != nil {

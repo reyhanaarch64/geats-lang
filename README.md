@@ -61,7 +61,7 @@ geats serve [-d|--directory DIR] [-b|--bind ADDRESS] [-p|--port PORT] [--debug-m
 
 `repl` mempertahankan variable, function, dan cache module antar input; blok multi-line didukung. error pada satu input tidak mengakhiri sesi. gunakan `:help` atau `:quit`.
 
-`fmt` memformat file `.gts` menggunakan AST parser bahasa; `--check` memeriksa tanpa mengubah file. formatter idempotent dan mempertahankan komentar `//` sebagai baris tersendiri, sehingga komentar inline dapat berpindah ke baris berikutnya.
+`fmt` memformat file `.gts` menggunakan AST parser bahasa; `--check` memeriksa tanpa mengubah file. formatter idempotent dan mempertahankan komentar `//` serta `/* ... */` sebagai komentar tersendiri, sehingga komentar inline dapat berpindah ke baris berikutnya.
 
 `lint` memeriksa deklarasi tak terpakai, shadowing, dan jumlah argumen untuk function/builtin yang diketahui. warning menghasilkan exit status 1. `test` mencari `*_test.gts` atau `test_*.gts` di direktori yang diberikan (default `.`), menjalankan tiap file di process terpisah, dan melaporkan pass/fail. `assert(condition, message?)` hanya tersedia selama test berjalan.
 
@@ -271,7 +271,7 @@ print("hasil:", std.math.sqrt(81));
 let response = std.HttpReq("GET", "http://127.0.0.1:8080/");
 ```
 
-module yang tersedia: `std:math`, `std:fs`, `std:path`, `std:json`, `std:string`, `std:url`, `std:xml`, `std:csv`, `std:yaml`, `std:zip`, `std:regex`, `std:uuid`, `std:base64`, `std:env`, `std:time`, `std:os`, `std:sqlite`, `std:mail`, `std:HttpReq`, `std:httpServer`, dan gabungan HTTP `std:http`. akses filesystem melalui `std.fs.*`, path melalui `std.path.*`, JSON melalui `std.json.*`, string melalui `std.string.*`, URL melalui `std.url.*`, XML/CSV/YAML/ZIP melalui module masing-masing, regex melalui `std.regex.*`, UUID melalui `std.uuid.generate`, Base64 melalui `std.base64.*`, environment melalui `std.env.get`, waktu melalui `std.time.now`, fitur proses/sistem melalui `std.os.*`, database SQLite melalui `std.sqlite.*`, dan pengiriman email melalui `std.mail.send()`.
+module yang tersedia: `std:math`, `std:fs`, `std:path`, `std:json`, `std:mcp`, `std:string`, `std:url`, `std:xml`, `std:csv`, `std:yaml`, `std:zip`, `std:regex`, `std:uuid`, `std:base64`, `std:env`, `std:time`, `std:os`, `std:sqlite`, `std:mail`, `std:HttpReq`, `std:httpServer`, dan gabungan HTTP `std:http`. akses filesystem melalui `std.fs.*`, path melalui `std.path.*`, JSON melalui `std.json.*`, MCP/JSON-RPC melalui `std.mcp.*`, string melalui `std.string.*`, URL melalui `std.url.*`, XML/CSV/YAML/ZIP melalui module masing-masing, regex melalui `std.regex.*`, UUID melalui `std.uuid.generate`, Base64 melalui `std.base64.*`, environment melalui `std.env.get`, waktu melalui `std.time.now`, fitur proses/sistem melalui `std.os.*`, database SQLite melalui `std.sqlite.*`, dan pengiriman email melalui `std.mail.send()`.
 
 `std.uuid.generate()` menghasilkan UUID v4 acak. `std.regex.match(text, pattern)` menghasilkan boolean; `std.regex.replace(text, pattern, replacement)` mengganti semua match menggunakan Go RE2. `std.base64.encode(text)` dan `decode(text)` memakai Base64 standar RFC 4648; input decode invalid menghasilkan error.
 
@@ -284,6 +284,28 @@ import std from "std:json";
 
 let value = std.json.decode("{\"name\":\"rei\",\"scores\":[10,20]}");
 print(value.name, value.scores[0]);
+```
+
+### MCP dan JSON-RPC
+
+`std:mcp` menyediakan helper protokol untuk membangun backend MCP tanpa framework server otomatis. `std.mcp.parse(text)` mem-parse dan memvalidasi satu pesan JSON-RPC 2.0; `encode(message)` menserialisasi pesan yang valid. `request(id, method, params?)`, `notification(method, params?)`, `response(id, result)`, dan `error(id, code, message, data?)` membuat bentuk pesan standar.
+
+`std.mcp.schema` membantu menyusun input schema JSON Schema lewat `string(options?)`, `number(options?)`, `integer(options?)`, `boolean(options?)`, `array(items, options?)`, `object(properties, required?, options?)`, dan `enum(values, options?)`. Options diteruskan sebagai keyword JSON Schema; tipe schema yang dibangun tidak bisa dioverride. `object` default menolak property tambahan.
+
+`read()` membaca dan mem-parse satu pesan JSON-RPC per baris dari stdin; EOF mengembalikan `null`. `write(message)` memvalidasi lalu menulis satu pesan JSON-RPC per baris ke stdout. Keduanya mendukung transport stdio; untuk HTTP atau alur server khusus, gunakan `parse`/`encode` bersama `std:http`. Library ini menyediakan protocol building blocks, bukan registrasi tool, handshake, routing, atau server MCP otomatis. `protocolVersion` berisi versi MCP `2025-11-25`.
+
+```geats
+import std from "std:mcp";
+
+let inputSchema = std.mcp.schema.object({
+    "name": std.mcp.schema.string({"minLength": 1}),
+    "count": std.mcp.schema.integer({"minimum": 1})
+}, ["name"]);
+
+let request = std.mcp.read();
+if request != null {
+    std.mcp.write(std.mcp.response(request.id, {"inputSchema": inputSchema}));
+}
 ```
 
 ### database SQLite

@@ -11,6 +11,8 @@ func builtinModuleSource(specifier string, runtime *moduleRuntime) (ModuleSource
 		exports = map[string]interface{}{"path": pathModule()}
 	case "std:json":
 		exports = map[string]interface{}{"json": jsonModule()}
+	case "std:mcp":
+		exports = map[string]interface{}{"mcp": mcpModule(runtime)}
 	case "std:string":
 		exports = map[string]interface{}{"string": stringModule()}
 	case "std:uuid":

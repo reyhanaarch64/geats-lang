@@ -24,7 +24,7 @@ func Format(source, filename string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	formatter := sourceFormatter{comments: extractLineComments(source)}
+	formatter := sourceFormatter{comments: extractComments(source)}
 	for _, statement := range program.Statements {
 		formatter.writeStatement(statement)
 		formatter.output.WriteByte('\n')
@@ -37,7 +37,7 @@ func Format(source, filename string) (string, error) {
 	return formatted, nil
 }
 
-func extractLineComments(source string) []sourceComment {
+func extractComments(source string) []sourceComment {
 	runes := []rune(source)
 	var comments []sourceComment
 	line := 1
@@ -63,6 +63,20 @@ func extractCommentsInCode(runes []rune, start, end int, line *int, comments *[]
 			commentStart, commentLine := index, *line
 			for index < end && runes[index] != '\n' {
 				index++
+			}
+			*comments = append(*comments, sourceComment{line: commentLine, text: string(runes[commentStart:index])})
+			continue
+		case current == '/' && index+1 < end && runes[index+1] == '*':
+			commentStart, commentLine := index, *line
+			index += 2
+			for index < end && !(runes[index] == '*' && index+1 < end && runes[index+1] == '/') {
+				if runes[index] == '\n' {
+					*line = *line + 1
+				}
+				index++
+			}
+			if index < end {
+				index += 2
 			}
 			*comments = append(*comments, sourceComment{line: commentLine, text: string(runes[commentStart:index])})
 			continue

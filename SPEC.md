@@ -1,6 +1,6 @@
 # spesifikasi geats
 
-dokumen ini menjelaskan perilaku yang saat ini diimplementasikan di geats 0.6.0. ini adalah spesifikasi kondisi sekarang, bukan daftar janji fitur masa depan. rencana fitur ada di `ROADMAP.md`.
+dokumen ini menjelaskan perilaku yang saat ini diimplementasikan di geats 0.7.0. ini adalah spesifikasi kondisi sekarang, bukan daftar janji fitur masa depan. rencana fitur ada di `ROADMAP.md`.
 
 ## 1. program dan CLI
 
@@ -32,7 +32,7 @@ kode error yang digunakan CLI:
 ## 2. lexical dan sintaks dasar
 
 - whitespace tidak signifikan untuk pemisahan statement; semicolon (`;`) opsional.
-- komentar satu baris dimulai dengan `//`.
+- komentar satu baris dimulai dengan `//`, sedangkan komentar blok dimulai dengan `/*` dan berakhir pada `*/`. komentar blok tidak bersarang.
 - identifier dimulai dengan huruf atau `_`, lalu dapat berisi huruf, digit, dan `_`.
 - string memakai tanda kutip ganda. escape yang dikenali: `\n`, `\r`, `\t`, `\\`, dan `\"`.
 - template string memakai backtick; `${expression}` mengevaluasi expression geats dan menggabungkan hasilnya ke string. `\${` menghasilkan teks literal `${`; backslash escapes `\n`, `\r`, `\t`, `\\`, dan `` \` `` juga didukung.
@@ -255,6 +255,17 @@ registry eksternal dan pencarian/solusi versi belum tersedia; ref Git ditentukan
 - `std.env.get(name, fallback?)` membaca environment variable; jika tidak ada, mengembalikan fallback atau string kosong.
 - `std.time.now()` menghasilkan Unix timestamp dalam detik.
 
+### `std:mcp`
+
+`std.mcp.protocolVersion` berisi versi spesifikasi MCP `2025-11-25`. Module ini menyediakan building block JSON-RPC 2.0, JSON Schema, dan stdio; tidak menjalankan handshake, registrasi tool/resource/prompt, routing, atau server MCP otomatis.
+
+- `parse(text)` menerima satu object pesan JSON-RPC 2.0 (request, notification, atau response), memvalidasi bentuk dasar JSON-RPC, lalu mengembalikan object Geats. Input JSON invalid menyertakan byte offset jika tersedia. JSON-RPC batch tidak didukung.
+- `encode(message)` memvalidasi satu pesan JSON-RPC lalu mengembalikan JSON string.
+- `request(id, method, params?)`, `notification(method, params?)`, `response(id, result)`, dan `error(id, code, message, data?)` membentuk object pesan JSON-RPC. ID harus string, number, atau `null`; params harus object atau array. `error` membuat response error dengan integer code dan message string.
+- `read()` membaca satu baris dari stdin, mem-parse dan memvalidasi pesannya; EOF tanpa data mengembalikan `null`. `write(message)` memvalidasi pesan dan menulis JSON satu baris ke stdout. Ini adalah helper framing untuk stdio MCP; saat memakai stdio, jangan tulis log biasa ke stdout.
+- `schema.string(options?)`, `number(options?)`, `integer(options?)`, dan `boolean(options?)` membuat JSON Schema bertipe. `array(items, options?)`, `object(properties, required?, options?)`, dan `enum(values, options?)` membantu membangun schema komposit. Options adalah object keyword JSON Schema tambahan; tidak dapat mengoverride keyword inti (`type`, `items`, dan seterusnya). Object schema default menetapkan `additionalProperties: false`; required hanya boleh berisi nama property yang terdefinisi.
+- untuk transport HTTP atau alur khusus, gunakan `parse` dan `encode` bersama `std:http`; module tidak mengimplementasikan transport Streamable HTTP.
+
 ### `std:os`
 
 - `std.os.run(program, args, options?)` menjalankan executable secara synchronous dan tanpa shell. `args` adalah array string; option yang tersedia hanya `cwd`.
@@ -307,13 +318,13 @@ handler menerima object request berisi `method`, `path`, `rawQuery`, `query`, `h
 - string iteration langsung; iterasi collection hanya mendukung array dan object.
 - variadic parameter dan method syntax untuk string/array/object.
 - block scope lexical, class, exception handling, static type system, dan concurrency syntax.
-- API akses stdin selain `input()`.
+- API akses stdin umum selain `input()` dan helper khusus `std.mcp.read()`.
 - pengaturan permission/sandbox untuk filesystem, proses, dan HTTP.
 
 ## 8. tooling CLI
 
 - `geats repl` menjalankan session persistent dengan multi-line input; error pada input tidak menghentikan sesi. `:help` dan `:quit` tersedia.
-- `geats fmt [--check]` memakai parser/AST, menerapkan format kanonis yang idempotent, dan mempertahankan komentar `//` sebagai baris tersendiri.
+- `geats fmt [--check]` memakai parser/AST, menerapkan format kanonis yang idempotent, dan mempertahankan komentar `//` serta `/* ... */` sebagai komentar tersendiri.
 - `geats lint` melaporkan deklarasi tak terpakai (`L1001`), shadowing/redeclaration (`L1002`), dan arity yang dapat diperiksa (`L1003`).
 - `geats test` menjalankan file `*_test.gts` atau `test_*.gts` secara terpisah; `assert(condition, message?)` hanya tersedia selama test.
 - `geats trace <file.gts>` menjalankan program dan menulis lokasi statement yang dieksekusi ke stderr.

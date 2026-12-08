@@ -41,3 +41,34 @@ func TestLexerRejectsInvalidOperatorsAndUnterminatedStrings(t *testing.T) {
 		t.Fatalf("expected positioned lexer error, got tokens=%v err=%v", tokens, err)
 	}
 }
+
+func TestLexerSkipsMultilineBlockCommentsAndTracksLines(t *testing.T) {
+	source := "let first = 1; /* ignored { //\n still inside comment } */\nlet second = 2;"
+	tokens, err := NewLexer(source).Lex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range tokens {
+		if token.Text == "second" {
+			if token.Line != 3 {
+				t.Fatalf("second token is on line %d, want line 3", token.Line)
+			}
+			return
+		}
+	}
+	t.Fatal("second token missing after block comment")
+}
+
+func TestLexerRejectsUnterminatedBlockComments(t *testing.T) {
+	_, err := NewLexer("let value = 1;\n/* unfinished").Lex()
+	if err == nil || !strings.Contains(err.Error(), "line 2, column 1") ||
+		!strings.Contains(err.Error(), "unterminated block comment") {
+		t.Fatalf("expected positioned unterminated block comment error, got %v", err)
+	}
+}
+
+func TestTemplateInterpolationIgnoresBlockCommentDelimiters(t *testing.T) {
+	if _, err := parseProgram("let text = `${1 /* } and // are comment */ + 2}`;", "template-block-comment.gts"); err != nil {
+		t.Fatalf("block comment prematurely ended template interpolation: %v", err)
+	}
+}
