@@ -18,6 +18,7 @@ penanda untuk checklist: `[x]` selesai, `[~]` sebagian, `[ ]` belum dikerjakan.
 | 5. module dan package | selesai | module lokal, package lokal, deklarasi dependency Git di `modules.yaml`, resolver dependency transitif, cache, dan `modules.lock.yaml` tersedia. |
 | 6. standard library dan CLI | selesai | exit status, filesystem/path, HTTP, SMTP TLS eksperimental, UUID, regex, Base64, URL, XML, CSV, YAML, ZIP, inline eval, dan syntax check tersedia. |
 | 7. tooling | selesai | REPL persistent, formatter idempotent, test runner dengan assertion, execution trace, dan static linter tersedia. |
+| 8. async/await dan asynchronous I/O | direncanakan | rancangan awal ada di bawah; syntax, scheduler, task lifecycle, serta API async belum diimplementasikan atau difinalkan. |
 
 ## prinsip pengembangan
 
@@ -27,6 +28,7 @@ penanda untuk checklist: `[x]` selesai, `[~]` sebagian, `[ ]` belum dikerjakan.
 - fitur library harus bisa diuji dengan unit test tanpa mengakses jaringan publik atau filesystem di luar direktori sementara.
 - pisahkan fitur inti bahasa, standard library, CLI, dan tooling agar perubahan di satu bagian tidak memaksa perubahan di bagian lain.
 - jangan menambahkan class atau concurrency sebelum fondasi scope, collection, module, dan error selesai.
+- async/await harus memakai model scheduling yang aman untuk evaluator; jangan mengeksekusi environment dan AST yang sama secara concurrent tanpa isolasi.
 
 ## kondisi saat ini
 
@@ -70,6 +72,7 @@ penanda untuk checklist: `[x]` selesai, `[~]` sebagian, `[ ]` belum dikerjakan.
 - error lexical/syntax terjadi sebelum runtime; runtime/library synchronous dapat ditangkap. error top-level yang tidak ditangani menghentikan program. callback HTTP asynchronous tidak bisa ditangkap oleh script.
 - runtime menggunakan `nil` Go untuk merepresentasikan `null`; belum ada tipe nilai khusus atau type checking statis.
 - variadic parameter dan method syntax untuk string/array/object belum tersedia.
+- `async`/`await` dan asynchronous I/O belum tersedia; pemanggilan standard library yang ada tetap synchronous. callback HTTP berjalan di luar alur script dan error callback tidak dapat ditangkap script.
 
 ## rencana prioritas
 
@@ -274,20 +277,52 @@ person.name = "hana";
 - [x] setiap tool punya command CLI, dokumentasi, dan tes input/output.
 - [x] tooling menggunakan parser/runtime yang sama dan tidak mengimplementasikan ulang grammar.
 
-## ide fitur lanjutan (belum masuk roadmap)
+### tahap 8: async/await dan asynchronous I/O — direncanakan
+
+**tujuan:** memungkinkan script menunggu operasi I/O tanpa memblokir seluruh alur kerja, sambil mempertahankan error, shutdown, dan cleanup yang dapat dipahami.
+
+**contoh syntax usulan (ilustrasi, belum bisa dijalankan):**
+
+```geats
+async function loadData(url) {
+    let response = await requestAsync(url);
+    return response.body;
+}
+```
+
+**rancangan awal yang perlu divalidasi:**
+
+- `async function` menghasilkan task; `await` menunggu task dan mengembalikan hasilnya atau melempar error task ke alur normal agar bisa ditangani `try`/`catch`.
+- `await` hanya diizinkan dalam konteks async pada tahap awal. dukungan top-level `await`, async function expression, dan aturan pemanggilan async harus diputuskan sebelum grammar dibekukan.
+- mulai dari asynchronous I/O, bukan parallel execution untuk loop atau komputasi CPU. API async baru sebaiknya ditambahkan berdampingan dengan API synchronous agar kode lama tetap kompatibel.
+- task yang tidak di-`await`, error yang tidak diobservasi, pembatalan, shutdown, serta cleanup resource harus punya aturan eksplisit dan deterministik.
+- runtime perlu scheduler/event loop atau abstraksi task setara. Go goroutine tidak boleh memanggil evaluator bersama secara bersamaan; shared environment, closure, module state, database, dan HTTP handler wajib aman atau terisolasi.
+
+**pekerjaan yang direncanakan:**
+
+- [ ] tetapkan kontrak task, urutan evaluasi, batas `await`, propagasi error, pembatalan, dan perilaku task yang tidak di-`await`.
+- [ ] rancang task value dan scheduler tanpa mengeksekusi state interpreter bersama secara concurrent; uji shutdown serta cleanup.
+- [ ] tambahkan parser, AST, diagnostik, dan tes syntax untuk `async`/`await` setelah kontrak disepakati.
+- [ ] pilih API I/O async pertama, kemungkinan HTTP client; pertahankan API synchronous yang sudah ada dan dokumentasikan perbedaannya.
+- [ ] pastikan `try`/`catch` menangani error task yang di-`await`; tetapkan pelaporan error task yang tidak di-`await`.
+- [ ] tambahkan tes deterministik untuk urutan, error, pembatalan, race, cleanup, dan kegagalan server lokal sebelum menyatakan fitur stabil.
+
+**risiko dan keputusan terbuka:** evaluator saat ini memakai environment mutable dan callback HTTP yang diserialisasi dengan mutex. implementasi goroutine naif dapat menyebabkan race atau deadlock; scheduler, batas concurrency, top-level await, dan task yang tidak di-`await` perlu diputuskan terlebih dahulu.
+
+## ide fitur lanjutan (belum masuk roadmap aktif)
 
 - struct/record dan enum sebelum class/inheritance.
 - operator assignment seperti `+=` dan ternary.
-- concurrency/asynchronous I/O.
+- concurrency CPU dan kontrol thread tingkat bahasa.
 - sandbox atau permission controls untuk filesystem, HTTP, dan process.
 
-ide-ide ini belum menjadi komitmen implementasi. masukkan ke roadmap hanya jika ada kebutuhan nyata dan desainnya tidak membuat interpreter serta standard library terlalu kompleks.
+async/await sekarang direncanakan di tahap 8, tetapi belum diimplementasikan. ide lain di atas belum menjadi komitmen; masukkan jika ada kebutuhan nyata dan desainnya tidak membuat interpreter serta standard library terlalu kompleks.
 
 ## hal yang sengaja belum diprioritaskan
 
 - class/inheritance dan sistem OOP penuh.
 - package registry publik.
-- concurrency dan async syntax.
+- parallelism CPU dan kontrol thread tingkat bahasa; asynchronous I/O direncanakan terpisah di tahap 8.
 - optimizer/JIT.
 
 fitur-fitur tersebut punya biaya desain/runtime yang tinggi. module lokal, collection, scope, error handling, dan test/tooling memberi manfaat lebih langsung untuk bahasa scripting.
@@ -311,4 +346,4 @@ fitur-fitur tersebut punya biaya desain/runtime yang tinggi. module lokal, colle
 6. package resolver dan konfigurasi project (tahap 5; module lokal sudah tersedia).
 7. CLI/system library (tahap 6).
 8. REPL dan tooling (tahap 7).
-9. evaluasi ide fitur advanced hanya jika muncul kebutuhan nyata; ide tersebut belum menjadi bagian roadmap aktif.
+9. rancang async/await tahap 8 sebelum implementasi; parallelism CPU dan fitur advanced lain tetap ditunda sampai ada kebutuhan nyata.
