@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCLIEndToEndExitStatusAndStandardStreams(t *testing.T) {
@@ -213,13 +218,164 @@ func TestHelpIsInEnglish(t *testing.T) {
 	if code := run([]string{"--help"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("got exit code %d, want 0; stderr: %s", code, stderr.String())
 	}
-	for _, expected := range []string{"Usage:", "geats <file.gts>", "-e <code>", "--check|-c", "--help", "--version"} {
+	for _, expected := range []string{"Usage:", "geats <file.gts>", "-e <code>", "--check|-c", "geats serve", "--help", "--version"} {
 		if !strings.Contains(stdout.String(), expected) {
 			t.Errorf("help output does not contain %q:\n%s", expected, stdout.String())
 		}
 	}
 	if strings.Contains(stdout.String(), "penggunaan") {
 		t.Fatalf("help output contains non-English text: %s", stdout.String())
+	}
+}
+
+func TestServeOptionParsing(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want serveOptions
+	}{
+		{
+			name: "defaults",
+			want: serveOptions{directory: ".", bind: "127.0.0.1", port: 8080},
+		},
+		{
+			name: "short options",
+			args: []string{"-p", "9000", "-d", "public", "-b", "0.0.0.0"},
+			want: serveOptions{directory: "public", bind: "0.0.0.0", port: 9000},
+		},
+		{
+			name: "long options with equals",
+			args: []string{"--directory=site", "--port=0", "--bind=::1"},
+			want: serveOptions{directory: "site", bind: "::1", port: 0},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, help, err := parseServeArgs(test.args)
+			if err != nil || help || got != test.want {
+				t.Fatalf("parseServeArgs(%v) = (%+v, %t, %v), want (%+v, false, nil)", test.args, got, help, err, test.want)
+			}
+		})
+	}
+	for _, args := range [][]string{
+		{"--unknown"},
+		{"--port"},
+		{"--port", "nope"},
+		{"--port", "65536"},
+		{"--directory", ""},
+		{"public"},
+	} {
+		if _, _, err := parseServeArgs(args); err == nil {
+			t.Errorf("parseServeArgs(%v) succeeded, want an error", args)
+		}
+	}
+	if _, help, err := parseServeArgs([]string{"--help"}); err != nil || !help {
+		t.Fatalf("parseServeArgs(--help) = (help=%t, err=%v), want help", help, err)
+	}
+}
+
+func TestServeCommandServesFilesAndDirectoryListings(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "geats")
+	build := exec.Command("go", "build", "-o", binary, ".")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build CLI: %v\n%s", err, output)
+	}
+
+	root := t.TempDir()
+	subdirectory := filepath.Join(root, "assets")
+	if err := os.Mkdir(subdirectory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "index.html"), []byte("<h1>geats</h1>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subdirectory, "sample.txt"), []byte("listed file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, binary, "serve", "--directory", root, "--bind", "127.0.0.1", "--port", "0")
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := command.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cancel()
+		_ = command.Wait()
+	}()
+	startup, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		errorOutput, _ := io.ReadAll(stderr)
+		t.Fatalf("server did not start: %v; stderr=%q", err, errorOutput)
+	}
+	fields := strings.Fields(startup)
+	if len(fields) < 3 || fields[len(fields)-2] != "at" {
+		t.Fatalf("unexpected startup message: %q", startup)
+	}
+	baseURL := fields[len(fields)-1]
+	client := &http.Client{Timeout: 3 * time.Second}
+
+	get := func(path string) (*http.Response, string) {
+		t.Helper()
+		response, err := client.Get(baseURL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatalf("read GET %s response: %v", path, err)
+		}
+		return response, string(body)
+	}
+	response, body := get("/")
+	if response.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>geats</h1>") {
+		t.Fatalf("GET / = (%d, %q), want index file", response.StatusCode, body)
+	}
+	response, body = get("/assets/")
+	if response.StatusCode != http.StatusOK || !strings.Contains(body, "sample.txt") {
+		t.Fatalf("GET /assets/ = (%d, %q), want directory listing", response.StatusCode, body)
+	}
+	response, body = get("/assets/sample.txt")
+	if response.StatusCode != http.StatusOK || body != "listed file" || !strings.HasPrefix(response.Header.Get("Content-Type"), "text/plain") {
+		t.Fatalf("GET /assets/sample.txt = (%d, %q, %q), want the file with a text/plain content type",
+			response.StatusCode, body, response.Header.Get("Content-Type"))
+	}
+	response, _ = get("/missing.txt")
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET /missing.txt status = %d, want 404", response.StatusCode)
+	}
+	request, err := http.NewRequest(http.MethodHead, baseURL+"/index.html", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err = client.Do(request)
+	if err != nil {
+		t.Fatalf("HEAD /index.html: %v", err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("HEAD /index.html status = %d, want 200", response.StatusCode)
+	}
+	request, err = http.NewRequest(http.MethodPost, baseURL+"/index.html", strings.NewReader("ignored"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err = client.Do(request)
+	if err != nil {
+		t.Fatalf("POST /index.html: %v", err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /index.html status = %d, want 405", response.StatusCode)
 	}
 }
 

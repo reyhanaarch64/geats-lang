@@ -1,5 +1,10 @@
 # changelog
 
+## 0.5.0
+
+- menambahkan command `geats serve` untuk meng-host file statis dengan directory listing
+- menambahkan opsi `--directory`/`-d`, `--bind`/`-b`, dan `--port`/`-p`
+
 ## 0.4.0
 
 - menambahkan standard module URL, XML, CSV, YAML, dan ZIP

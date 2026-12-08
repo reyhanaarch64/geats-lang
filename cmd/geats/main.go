@@ -5,11 +5,19 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
+	"strings"
 
 	"geats/engine"
 )
 
-var version = "0.4.0"
+var version = "0.5.0"
+
+type serveOptions struct {
+	directory string
+	bind      string
+	port      int
+}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -41,6 +49,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runTests(args[1:], stdout, stderr)
 	case "trace":
 		return runTrace(args[1:], stderr)
+	case "serve":
+		return runServe(args[1:], stdout, stderr)
 	case "__test-file":
 		return runSingleTest(args[1:], stderr)
 	}
@@ -63,6 +73,85 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return runSource(string(source), file, programArgs, stderr)
+}
+
+func runServe(args []string, stdout, stderr io.Writer) int {
+	options, help, err := parseServeArgs(args)
+	if help {
+		printServeUsage(stdout)
+		return 0
+	}
+	if err != nil {
+		printTextError(stderr, "error E0001: "+err.Error())
+		printServeUsage(stderr)
+		return 2
+	}
+	info, err := os.Stat(options.directory)
+	if err != nil {
+		printTextError(stderr, fmt.Sprintf("error E0001: cannot access directory %q: %v", options.directory, err))
+		return 2
+	}
+	if !info.IsDir() {
+		printTextError(stderr, fmt.Sprintf("error E0001: path %q is not a directory", options.directory))
+		return 2
+	}
+	if err := engine.ServeStaticHTTP(options.directory, options.bind, options.port, stdout); err != nil {
+		printError(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func parseServeArgs(args []string) (serveOptions, bool, error) {
+	options := serveOptions{
+		directory: ".",
+		bind:      "127.0.0.1",
+		port:      8080,
+	}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--help" || arg == "-h" {
+			return options, true, nil
+		}
+		name, value, hasValue := strings.Cut(arg, "=")
+		switch name {
+		case "--directory", "-d", "--bind", "-b", "--port", "-p":
+		default:
+			return options, false, fmt.Errorf("unknown serve option %q", arg)
+		}
+		if !hasValue {
+			if i+1 >= len(args) {
+				return options, false, fmt.Errorf("option %s requires a value", name)
+			}
+			i++
+			value = args[i]
+		}
+		switch name {
+		case "--directory", "-d":
+			if value == "" {
+				return options, false, fmt.Errorf("directory must not be empty")
+			}
+			options.directory = value
+		case "--bind", "-b":
+			if value == "" {
+				return options, false, fmt.Errorf("bind address must not be empty")
+			}
+			options.bind = value
+		case "--port", "-p":
+			port, err := strconv.Atoi(value)
+			if err != nil || port < 0 || port > 65535 {
+				return options, false, fmt.Errorf("port must be an integer between 0 and 65535")
+			}
+			options.port = port
+		}
+	}
+	return options, false, nil
+}
+
+func printServeUsage(w io.Writer) {
+	fmt.Fprintln(w, "Usage: geats serve [-d|--directory DIR] [-b|--bind ADDRESS] [-p|--port PORT]")
+	fmt.Fprintln(w, "Defaults: directory ., bind 127.0.0.1, port 8080.")
+	fmt.Fprintln(w, "Directory listings are enabled when no index.html is present.")
 }
 
 func runEval(args []string, stderr io.Writer) int {
@@ -131,9 +220,10 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  geats lint [file-or-directory]...")
 	fmt.Fprintln(w, "  geats test [file-or-directory]...")
 	fmt.Fprintln(w, "  geats trace <file.gts> [args...]")
+	fmt.Fprintln(w, "  geats serve [-d|--directory DIR] [-b|--bind ADDRESS] [-p|--port PORT]")
 	fmt.Fprintln(w, "  geats --help")
 	fmt.Fprintln(w, "  geats --version")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Run, test, format, lint, or trace Geats programs.")
+	fmt.Fprintln(w, "Run, test, format, lint, trace, or serve files with Geats.")
 	fmt.Fprintln(w, "Script arguments are available through std.os.args().")
 }

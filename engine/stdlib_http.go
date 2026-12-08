@@ -10,8 +10,10 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,7 +67,7 @@ func httpReqBuiltin(a []interface{}) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "geats/0.4.0")
+	req.Header.Set("User-Agent", "geats/0.5.0")
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -177,32 +179,88 @@ func httpServerBuiltin(runtime *moduleRuntime) func([]interface{}) (interface{},
 				return nil, fmt.Errorf("std.HttpServer host must not be empty")
 			}
 		}
-		listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(int(portValue))))
-		if err != nil {
-			return nil, fmt.Errorf("failed to start HTTP server at %s: %w", net.JoinHostPort(host, strconv.Itoa(int(portValue))), err)
-		}
-		state := &httpServerValue{
-			listener: listener,
-			done:     make(chan struct{}),
-		}
 		var handlerMu sync.Mutex
-		state.server = &http.Server{
-			Handler:           scriptHTTPHandler(args[1], &handlerMu),
-			ReadHeaderTimeout: 10 * time.Second,
-			ReadTimeout:       30 * time.Second,
-			WriteTimeout:      30 * time.Second,
-			MaxHeaderBytes:    1 << 20,
+		state, err := startHTTPServer(runtime, int(portValue), host, scriptHTTPHandler(args[1], &handlerMu))
+		if err != nil {
+			return nil, err
 		}
-		runtime.servers = append(runtime.servers, state)
-		go func() {
-			err := state.server.Serve(listener)
-			state.mu.Lock()
-			state.serveErr = err
-			state.mu.Unlock()
-			close(state.done)
-		}()
 		return state, nil
 	}
+}
+
+func startHTTPServer(runtime *moduleRuntime, port int, host string, handler http.Handler) (*httpServerValue, error) {
+	address := net.JoinHostPort(host, strconv.Itoa(port))
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("failed to start HTTP server at %s: %w", address, err)
+	}
+	state := &httpServerValue{
+		listener: listener,
+		done:     make(chan struct{}),
+	}
+	state.server = &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+	runtime.servers = append(runtime.servers, state)
+	go func() {
+		err := state.server.Serve(listener)
+		state.mu.Lock()
+		state.serveErr = err
+		state.mu.Unlock()
+		close(state.done)
+	}()
+	return state, nil
+}
+
+func ServeStaticHTTP(directory, bind string, port int, output io.Writer) error {
+	if port < 0 || port > 65535 {
+		return fmt.Errorf("port must be an integer between 0 and 65535")
+	}
+	if bind == "" {
+		return fmt.Errorf("bind address must not be empty")
+	}
+	root, err := filepath.Abs(directory)
+	if err != nil {
+		return fmt.Errorf("cannot resolve directory %q: %w", directory, err)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return fmt.Errorf("cannot access directory %q: %w", directory, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("path %q is not a directory", directory)
+	}
+
+	runtime := &moduleRuntime{}
+	state, err := startHTTPServer(runtime, port, bind, staticFileHandler(root))
+	if err != nil {
+		return err
+	}
+	if output == nil {
+		output = io.Discard
+	}
+	address := state.listener.Addr().String()
+	serverURL := (&url.URL{Scheme: "http", Host: address}).String()
+	if _, err := fmt.Fprintf(output, "serving %s at %s\n", root, serverURL); err != nil {
+		return errors.Join(err, state.Close())
+	}
+	return runtime.waitForServers()
+}
+
+func staticFileHandler(root string) http.Handler {
+	files := http.FileServer(http.Dir(root))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
 }
 
 func scriptHTTPHandler(handler interface{}, handlerMu *sync.Mutex) http.Handler {

@@ -56,6 +56,7 @@ geats fmt [--check] <file-or-directory>...
 geats lint [file-or-directory]...
 geats test [file-or-directory]...
 geats trace <file.gts> [args...]
+geats serve [-d|--directory DIR] [-b|--bind ADDRESS] [-p|--port PORT]
 ```
 
 `repl` mempertahankan variable, function, dan cache module antar input; blok multi-line didukung. error pada satu input tidak mengakhiri sesi. gunakan `:help` atau `:quit`.
@@ -65,6 +66,8 @@ geats trace <file.gts> [args...]
 `lint` memeriksa deklarasi tak terpakai, shadowing, dan jumlah argumen untuk function/builtin yang diketahui. warning menghasilkan exit status 1. `test` mencari `*_test.gts` atau `test_*.gts` di direktori yang diberikan (default `.`), menjalankan tiap file di process terpisah, dan melaporkan pass/fail. `assert(condition, message?)` hanya tersedia selama test berjalan.
 
 `trace` menjalankan script seperti biasa dan menulis lokasi setiap statement yang dieksekusi ke stderr.
+
+`serve` meng-host file statis dari direktori saat ini. default-nya bind ke `127.0.0.1` pada port `8080`; gunakan `--bind 0.0.0.0` jika ingin menerima koneksi dari perangkat lain. direktori berisi `index.html` akan menyajikan file itu, sedangkan direktori tanpa index menampilkan listing.
 
 `-e` menjalankan kode inline; argumen setelah kode diteruskan ke `std.os.args()`. `--check`/`-c` hanya memvalidasi syntax dan tidak menjalankan program atau mengimpor module. Tanpa path, pemeriksaan mencakup file `.gts` di folder kerja saat ini; pola seperti `*` juga diterima. gunakan `-r` untuk memeriksa subfolder.
 
