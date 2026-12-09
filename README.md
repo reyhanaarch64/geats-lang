@@ -42,7 +42,25 @@ for i in 0..1 {
 }
 ```
 
-contoh lainnya tersedia di direktori [`examples`](examples).
+contoh lainnya tersedia di direktori [`examples`](examples). contoh backend MCP stdio:
+
+```sh
+geats examples/mcp_stdio.gts < examples/mcp_stdio.input.jsonl
+```
+
+untuk mencoba MCP melalui HTTP lokal dengan `curl`, di terminal pertama jalankan:
+
+```sh
+geats examples/mcp_http.gts
+```
+
+server hanya bind ke `127.0.0.1:8080` dan melayani endpoint `/mcp`. di terminal kedua:
+
+```sh
+sh examples/mcp_http.curl.sh
+```
+
+contoh ini menangani `initialize`, `ping`, `tools/list`, dan `tools/call` untuk tool `hello`; ini contoh minimal untuk tes lokal, bukan implementasi penuh semua opsi MCP Streamable HTTP.
 
 ## tooling
 
