@@ -42,6 +42,29 @@ func TestLexerRejectsInvalidOperatorsAndUnterminatedStrings(t *testing.T) {
 	}
 }
 
+func TestLexerSkipsShebangOnlyAtStartAndTracksLines(t *testing.T) {
+	tokens, err := NewLexer("#!/usr/bin/env geats\nlet value = 1;").Lex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tokens) < 2 || tokens[0].Text != "let" || tokens[0].Line != 2 {
+		t.Fatalf("first token after shebang = %#v, want let on line 2", tokens[0])
+	}
+	if _, err := NewLexer("let value = 1;\n#!/usr/bin/env geats").Lex(); err == nil {
+		t.Fatal("shebang in the middle of a source file should not be ignored")
+	}
+}
+
+func TestLexerAcceptsShebangWithoutTrailingNewline(t *testing.T) {
+	tokens, err := NewLexer("#!/usr/bin/env geats").Lex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tokens) != 1 || tokens[0].Kind != TokenEOF || tokens[0].Line != 1 {
+		t.Fatalf("tokens for shebang-only input = %#v", tokens)
+	}
+}
+
 func TestLexerSkipsMultilineBlockCommentsAndTracksLines(t *testing.T) {
 	source := "let first = 1; /* ignored { //\n still inside comment } */\nlet second = 2;"
 	tokens, err := NewLexer(source).Lex()

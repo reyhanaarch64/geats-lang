@@ -25,6 +25,10 @@ func Format(source, filename string) (string, error) {
 		return "", err
 	}
 	formatter := sourceFormatter{comments: extractComments(source)}
+	if shebang, ok := sourceShebang(source); ok {
+		formatter.output.WriteString(shebang)
+		formatter.output.WriteByte('\n')
+	}
 	for _, statement := range program.Statements {
 		formatter.writeStatement(statement)
 		formatter.output.WriteByte('\n')
@@ -41,8 +45,39 @@ func extractComments(source string) []sourceComment {
 	runes := []rune(source)
 	var comments []sourceComment
 	line := 1
-	extractCommentsInCode(runes, 0, len(runes), &line, &comments)
+	start := 0
+	if hasSourceShebang(runes) {
+		lineEnd := 0
+		for lineEnd < len(runes) && runes[lineEnd] != '\n' {
+			lineEnd++
+		}
+		if lineEnd == len(runes) {
+			return comments
+		}
+		line = 2
+		start = lineEnd + 1
+	}
+	extractCommentsInCode(runes, start, len(runes), &line, &comments)
 	return comments
+}
+
+func sourceShebang(source string) (string, bool) {
+	runes := []rune(source)
+	if !hasSourceShebang(runes) {
+		return "", false
+	}
+	end := 0
+	for end < len(runes) && runes[end] != '\n' {
+		end++
+	}
+	if end > 0 && runes[end-1] == '\r' {
+		end--
+	}
+	return string(runes[:end]), true
+}
+
+func hasSourceShebang(runes []rune) bool {
+	return len(runes) >= 2 && runes[0] == '#' && runes[1] == '!'
 }
 
 func extractCommentsInCode(runes []rune, start, end int, line *int, comments *[]sourceComment) {

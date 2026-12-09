@@ -25,7 +25,7 @@ atau langsung dengan go:
 go run ./cmd/geats examples/hello.gts
 ```
 
-file source geats menggunakan ekstensi `.gts`.
+file source geats menggunakan ekstensi `.gts`. baris pertama boleh berisi shebang `#!`, misalnya `#!/usr/bin/env geats`, agar script bisa dijalankan langsung oleh OS jika file executable dan `geats` tersedia di `PATH`.
 
 error tampil sebagai satu baris teks, misalnya `t.gts:1:7: error E1001: unterminated string literal`. pesannya bahasa inggris dan menyertakan lokasi file/baris/kolom. warna merah aktif di terminal interaktif dan otomatis mati untuk output non-terminal atau jika `NO_COLOR` diatur. `geats --help` menampilkan panduan CLI bahasa inggris.
 

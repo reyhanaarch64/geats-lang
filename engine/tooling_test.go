@@ -45,6 +45,21 @@ func TestFormatPreservesMultilineBlockComments(t *testing.T) {
 	}
 }
 
+func TestFormatPreservesShebangAndComments(t *testing.T) {
+	source := "#!/usr/bin/env geats\n// program comment\nlet value=1;\n"
+	formatted, err := Format(source, "shebang.gts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(formatted, "#!/usr/bin/env geats\n// program comment\nlet value = 1\n") {
+		t.Fatalf("formatter lost or misplaced shebang:\n%s", formatted)
+	}
+	again, err := Format(formatted, "shebang.gts")
+	if err != nil || formatted != again {
+		t.Fatalf("shebang format is not idempotent: err=%v\nfirst:\n%s\nsecond:\n%s", err, formatted, again)
+	}
+}
+
 func TestFormatPreservesExpressionPrecedence(t *testing.T) {
 	formatted, err := Format(`let value=1-(2-3);let nested=function(x){return x*2;};`, "precedence.gts")
 	if err != nil {

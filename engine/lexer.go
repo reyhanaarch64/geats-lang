@@ -42,6 +42,11 @@ func (l *Lexer) Lex() ([]Token, error) {
 }
 
 func (l *Lexer) next() (Token, error) {
+	if l.pos == 0 && l.peek(0) == '#' && l.peek(1) == '!' {
+		for l.pos < len(l.source) && l.source[l.pos] != '\n' {
+			l.advance()
+		}
+	}
 	for l.pos < len(l.source) {
 		r := l.source[l.pos]
 		if unicode.IsSpace(r) {

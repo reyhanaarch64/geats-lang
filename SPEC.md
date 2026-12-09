@@ -5,6 +5,7 @@ dokumen ini menjelaskan perilaku yang saat ini diimplementasikan di geats 0.7.0.
 ## 1. program dan CLI
 
 - source geats menggunakan ekstensi `.gts`.
+- baris pertama source boleh memakai shebang `#!...`; lexer mengabaikan isinya sampai akhir baris, termasuk jika file dijalankan langsung oleh OS dengan interpreter yang sesuai.
 - CLI menjalankan program dengan `geats file.gts` atau `geats run file.gts`.
 - `geats -e <code> [args...]` menjalankan kode inline; argument setelah code diteruskan ke `std.os.args()`.
 - `geats --check`/`-c` hanya parse syntax tanpa mengeksekusi source atau me-resolve import. input dapat berupa file/pola; tanpa path hanya file `.gts` di working directory langsung yang diperiksa. `-r` menyertakan subdirectory. error mempertahankan kode dan lokasi source, dan status proses non-zero jika ada file invalid.
